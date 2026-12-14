@@ -20,6 +20,14 @@ const paths: Record<string, string> = {
   menu: 'M3 12h18M3 6h18M3 18h18',
   table: 'M3 3h18v18H3zM3 9h18M3 15h18M9 3v18',
   chart: 'M3 3v18h18M7 14l4-4 4 4 5-6',
+  power: "M18.36 6.64a9 9 0 1 1-12.73 0M12 2v10",
+  calendar: "M3 4h18v18H3zM16 2v4M8 2v4M3 10h18",
+  home: "M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM9 22V12h6v10",
+  entries: "M4 4h16v16H4zM9 15l6-6M10 9h5v5",
+  trendUp: "M2 17l6-6 4 4 9-9M15 6h6v6",
+  trendDown: "M2 7l6 6 4-4 9 9M15 18h6v-6",
+  person: "M12 7a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM8 10h8l-1 7h-2v6h-2v-6H9z",
+  chevDown: "M6 9l6 6 6-6",
   pin: 'M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0zM12 13a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
 }
 

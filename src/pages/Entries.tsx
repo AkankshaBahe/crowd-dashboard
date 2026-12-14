@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api/endpoints'
 import { Icon } from '../components/Icon'
-import { SeverityBadge } from '../components/SeverityBadge'
+import { PageHeader } from '../components/Layout'
 import { useDashboard } from '../live/DashboardContext'
-import { dayWindows, formatDate, formatLocalDateTime, formatMinutes } from '../lib/time'
+import { dayWindows, formatDate, parseLocal } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 
 const PAGE_SIZES = [10, 25, 50, 100]
@@ -17,11 +17,26 @@ function initials(name: string) {
     .join('')
 }
 
+/** "30/10/2026 19:36:04" -> "7:36 PM" */
+function clock(local: string | null | undefined) {
+  const p = parseLocal(local)
+  if (!p) return '--'
+  const [h, m] = p.time.split(':').map(Number)
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`
+}
+
+/** 31.02 min -> "00:31" (hh:mm) */
+function hhmm(min: number | null) {
+  if (min == null) return '--'
+  const total = Math.round(min)
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`
+}
+
 export function Entries() {
   const { site, date } = useDashboard()
   const siteId = site?.siteId ?? ''
   const tz = site?.timezone ?? 'UTC'
-  const [pageSize, setPageSize] = useState(25)
+  const [pageSize, setPageSize] = useState(10)
   const [page, setPage] = useState(1)
   const win = useMemo(() => dayWindows(date, tz), [date, tz])
 
@@ -41,30 +56,26 @@ export function Entries() {
   const end = Math.min(page * pageSize, total)
 
   return (
-    <div className="entries">
-      <div className="page-head">
-        <p className="muted">
-          {site?.name ?? 'Loading site…'} · {win.isToday ? 'Today' : formatDate(date)} · entry/exit sessions, newest first
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader title="Crowd Entries" />
 
       <section className="card table-card">
         <div className="table-scroll">
           <table className="table">
             <thead>
               <tr>
-                <th>Visitor</th>
-                <th>Gender</th>
+                <th>Name</th>
+                <th>Sex</th>
                 <th>Zone</th>
                 <th>Entry</th>
                 <th>Exit</th>
-                <th className="num">Dwell time</th>
+                <th>Dwell Time</th>
               </tr>
             </thead>
             <tbody aria-busy={res.loading}>
               {res.loading &&
                 Array.from({ length: Math.min(pageSize, 10) }, (_, i) => (
-                  <tr key={i} className="row-skeleton">
+                  <tr key={i}>
                     {Array.from({ length: 6 }, (__, j) => (
                       <td key={j}>
                         <span className="skeleton skeleton-line" />
@@ -74,18 +85,18 @@ export function Entries() {
                 ))}
               {!res.loading && res.error && (
                 <tr>
-                  <td colSpan={6} className="state">
+                  <td colSpan={6} className="state-cell">
                     <p>{res.error}</p>
-                    <button className="btn btn-ghost" onClick={res.reload}>
-                      <Icon name="refresh" size={15} /> Retry
+                    <button className="btn btn-outline small" onClick={res.reload}>
+                      <Icon name="refresh" size={14} /> Retry
                     </button>
                   </td>
                 </tr>
               )}
               {!res.loading && !res.error && data?.records.length === 0 && (
                 <tr>
-                  <td colSpan={6} className="state muted">
-                    No entries recorded for {formatDate(date)}. Pick another date above.
+                  <td colSpan={6} className="state-cell">
+                    No entries recorded for {formatDate(date)}. Pick another date with the calendar above.
                   </td>
                 </tr>
               )}
@@ -98,49 +109,46 @@ export function Entries() {
                         <span className={`avatar avatar-${r.gender ?? 'x'}`} aria-hidden="true">
                           {initials(r.personName)}
                         </span>
-                        <span>{r.personName}</span>
+                        {r.personName}
                       </div>
                     </td>
-                    <td className="cap">{r.gender ?? '—'}</td>
+                    <td className="cap">{r.gender ?? '--'}</td>
                     <td>
-                      <div className="zone">
-                        <span>{r.zoneName.replace(site?.name ?? '', '').trim() || r.zoneName}</span>
-                        <SeverityBadge level={r.severity} />
-                      </div>
+                      <span className={`zone-chip zone-${r.severity}`}>
+                        {r.zoneName.replace(site?.name ?? '', '').replace(/zone/i, '').trim().toLowerCase() || r.zoneName}
+                      </span>
                     </td>
-                    <td className="nowrap">{formatLocalDateTime(r.entryLocal)}</td>
-                    <td className="nowrap">
-                      {r.exitLocal ? formatLocalDateTime(r.exitLocal) : <span className="pill-inside">Still inside</span>}
-                    </td>
-                    <td className="num nowrap">{r.dwellMinutes == null ? '—' : formatMinutes(r.dwellMinutes)}</td>
+                    <td>{clock(r.entryLocal)}</td>
+                    <td>{r.exitLocal ? clock(r.exitLocal) : <span className="inside">Inside</span>}</td>
+                    <td>{hhmm(r.dwellMinutes)}</td>
                   </tr>
                 ))}
             </tbody>
           </table>
         </div>
-
-        <footer className="pager">
-          <span className="muted small">
-            {total ? `Showing ${start.toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()}` : res.loading ? 'Loading…' : '0 records'}
-          </span>
-          <label className="field-inline small">
-            Rows
-            <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
-              {PAGE_SIZES.map((n) => (
-                <option key={n}>{n}</option>
-              ))}
-            </select>
-          </label>
-          <Pagination page={page} totalPages={totalPages} onChange={setPage} disabled={res.loading} />
-        </footer>
       </section>
+
+      <footer className="pager">
+        <span className="pager-info">
+          {total ? `${start.toLocaleString()}–${end.toLocaleString()} of ${total.toLocaleString()}` : res.loading ? 'Loading…' : '0 records'}
+        </span>
+        <Pagination page={page} totalPages={totalPages} onChange={setPage} disabled={res.loading} />
+        <label className="pager-size">
+          Rows
+          <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))}>
+            {PAGE_SIZES.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
+          </select>
+        </label>
+      </footer>
     </div>
   )
 }
 
 function Pagination({ page, totalPages, onChange, disabled }: { page: number; totalPages: number; onChange: (p: number) => void; disabled?: boolean }) {
   const pages = useMemo(() => {
-    const set = new Set([1, totalPages, page - 1, page, page + 1].filter((p) => p >= 1 && p <= totalPages))
+    const set = new Set([1, 2, 3, page - 1, page, page + 1, totalPages].filter((p) => p >= 1 && p <= totalPages))
     const sorted = [...set].sort((a, b) => a - b)
     const out: (number | '…')[] = []
     sorted.forEach((p, i) => {
@@ -152,21 +160,21 @@ function Pagination({ page, totalPages, onChange, disabled }: { page: number; to
 
   return (
     <nav className="pagination" aria-label="Pagination">
-      <button className="icon-btn" onClick={() => onChange(page - 1)} disabled={disabled || page <= 1} aria-label="Previous page">
+      <button className="pg-arrow" onClick={() => onChange(page - 1)} disabled={disabled || page <= 1} aria-label="Previous page">
         <Icon name="chevLeft" size={16} />
       </button>
       {pages.map((p, i) =>
         p === '…' ? (
-          <span key={`e${i}`} className="ellipsis">
+          <span key={`e${i}`} className="pg-ellipsis">
             …
           </span>
         ) : (
-          <button key={p} className={p === page ? 'active' : ''} aria-current={p === page ? 'page' : undefined} onClick={() => onChange(p)} disabled={disabled}>
+          <button key={p} className={`pg ${p === page ? 'active' : ''}`} aria-current={p === page ? 'page' : undefined} onClick={() => onChange(p)} disabled={disabled}>
             {p.toLocaleString()}
           </button>
         ),
       )}
-      <button className="icon-btn" onClick={() => onChange(page + 1)} disabled={disabled || page >= totalPages} aria-label="Next page">
+      <button className="pg-arrow" onClick={() => onChange(page + 1)} disabled={disabled || page >= totalPages} aria-label="Next page">
         <Icon name="chevRight" size={16} />
       </button>
     </nav>

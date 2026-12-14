@@ -1,23 +1,11 @@
 import type { ReactNode } from 'react'
-import { Icon, type IconName } from './Icon'
+import { Icon } from './Icon'
 
 export interface Delta {
   /** Percentage change; null when the baseline is zero/unknown. */
   pct: number | null
-  label: string
-  /** For metrics where "up" is not inherently good (occupancy, dwell), keep it neutral. */
-  tone?: 'neutral' | 'directional'
-}
-
-interface Props {
-  title: string
-  icon: IconName
-  value: ReactNode
-  sub?: ReactNode
-  delta?: Delta | null
-  loading?: boolean
-  error?: string | null
-  badge?: ReactNode
+  /** e.g. "yesterday" -> "10% More than yesterday" */
+  against: string
 }
 
 export function pctChange(current: number | null | undefined, previous: number | null | undefined): number | null {
@@ -25,40 +13,55 @@ export function pctChange(current: number | null | undefined, previous: number |
   return ((current - previous) / previous) * 100
 }
 
-export function StatCard({ title, icon, value, sub, delta, loading, error, badge }: Props) {
+interface KpiProps {
+  title: string
+  value: ReactNode
+  delta?: Delta | null
+  note?: ReactNode
+  loading?: boolean
+  error?: string | null
+  badge?: ReactNode
+}
+
+/** A single KPI, styled as in the design: label, big value, trend line. */
+export function Kpi({ title, value, delta, note, loading, error, badge }: KpiProps) {
   return (
-    <section className="card stat" aria-busy={loading}>
-      <header className="stat-head">
-        <span className="stat-icon">
-          <Icon name={icon} size={18} />
-        </span>
-        <h3>{title}</h3>
+    <div className="kpi" aria-busy={loading}>
+      <div className="kpi-title">
+        {title}
         {badge}
-      </header>
+      </div>
       {error ? (
-        <p className="stat-error">{error}</p>
+        <p className="kpi-error">{error}</p>
       ) : loading ? (
-        <div className="skeleton skeleton-value" />
+        <>
+          <span className="skeleton skeleton-value" />
+          <span className="skeleton skeleton-line" />
+        </>
       ) : (
-        <div className="stat-value">{value}</div>
+        <>
+          <div className="kpi-value">{value}</div>
+          <div className="kpi-foot">
+            {delta && <Trend {...delta} />}
+            {note && <span className="kpi-note">{note}</span>}
+          </div>
+        </>
       )}
-      <footer className="stat-foot">
-        {!loading && !error && delta && <DeltaChip {...delta} />}
-        {!loading && !error && sub && <span className="muted">{sub}</span>}
-      </footer>
-    </section>
+    </div>
   )
 }
 
-function DeltaChip({ pct, label, tone = 'neutral' }: Delta) {
-  if (pct == null) return <span className="delta delta-flat">— {label}</span>
+function Trend({ pct, against }: Delta) {
+  if (pct == null) return <span className="trend trend-flat">No comparison with {against}</span>
   const up = pct > 0.05
   const down = pct < -0.05
+  if (!up && !down) return <span className="trend trend-flat">Same as {against}</span>
   return (
-    <span className={`delta ${tone === 'neutral' ? 'delta-flat' : up ? 'delta-up' : down ? 'delta-down' : 'delta-flat'}`}>
-      {up && <Icon name="up" size={13} />}
-      {down && <Icon name="down" size={13} />}
-      {Math.abs(pct).toFixed(1)}% {label}
+    <span className={`trend ${up ? 'trend-up' : 'trend-down'}`}>
+      <Icon name={up ? 'trendUp' : 'trendDown'} size={16} />
+      <span>
+        {Math.abs(pct).toFixed(0)}% {up ? 'More' : 'Less'} than {against}
+      </span>
     </span>
   )
 }

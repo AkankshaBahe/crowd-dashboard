@@ -4,10 +4,9 @@ import {
   AreaChart,
   CartesianGrid,
   Cell,
-  Line,
-  LineChart,
   Pie,
   PieChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -17,33 +16,44 @@ import { api } from '../api/endpoints'
 import type { DemographicsBucket, OccupancyBucket } from '../api/types'
 import { ChartCard, LegendItem } from '../components/ChartCard'
 import { Icon } from '../components/Icon'
-import { pctChange, StatCard } from '../components/StatCard'
+import { PageHeader } from '../components/Layout'
+import { Kpi, pctChange } from '../components/StatCard'
 import { useDashboard } from '../live/DashboardContext'
 import { useLive } from '../live/LiveContext'
-import { dateIn, dayWindows, formatClock, formatDate, formatMinutes, parseLocal } from '../lib/time'
+import { dateIn, dayWindows, formatDate, parseLocal } from '../lib/time'
 import { useAsync } from '../lib/useAsync'
 
-// Validated categorical slots 1 & 2 (see README › Charts).
 const C = {
-  occupancy: '#257de0',
-  male: '#257de0',
-  female: '#f47230',
-  grid: '#e7e7e7',
-  axis: '#666666',
+  occupancy: '#4f9a92',
+  male: '#6a9c96',
+  female: '#b3dcd7',
+  grid: '#eceff1',
+  axis: '#5f6b72',
+  live: '#c0392b',
 }
 
-const hourLabel = (b: { local: string }) => parseLocal(b.local)?.time ?? ''
+/** "08:00" -> "8:00" (as on the design's axis) */
+const hourLabel = (b: { local: string }) => (parseLocal(b.local)?.time ?? '').replace(/^0(\d)/, '$1')
 const fmt = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 0 })
+
+/** 8.5 min -> "08min 30sec" */
+function dwellText(min: number) {
+  const total = Math.round(min * 60)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return h ? `${h}h ${pad(m)}min` : `${pad(m)}min ${pad(s)}sec`
+}
 
 export function Overview() {
   const { site, date, setDate } = useDashboard()
   const { occupancy: liveOcc, onAlert } = useLive()
   const siteId = site?.siteId ?? ''
   const tz = site?.timezone ?? 'UTC'
-  const [refreshKey, setRefreshKey] = useState(0)
 
   // Freeze "now" per selection so requests aren't re-issued on every render.
-  const win = useMemo(() => dayWindows(date, tz), [date, tz, refreshKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const win = useMemo(() => dayWindows(date, tz), [date, tz])
   const q = { siteId, ...win.current }
   const qPrev = { siteId, ...win.previous }
   const deps = [siteId, win]
@@ -54,6 +64,7 @@ export function Overview() {
   const dwell = useAsync((s) => api.dwell(q, s), deps, ready)
   const dwellPrev = useAsync((s) => api.dwell(qPrev, s), deps, ready)
   const occ = useAsync((s) => api.occupancy(q, s), deps, ready)
+  const occPrev = useAsync((s) => api.occupancy(qPrev, s), deps, ready)
   const demo = useAsync((s) => api.demographics(q, s), deps, ready)
 
   // Live entries since the page loaded (today only) keep footfall current without polling.
@@ -69,180 +80,128 @@ export function Overview() {
     [onAlert, siteId, win],
   )
 
-  const occBuckets = useMemo(
-    () => (occ.data?.buckets ?? []).filter((b) => b.utc < win.current.toUtc),
-    [occ.data, win],
-  )
-  const demoBuckets = useMemo(
-    () => (demo.data?.buckets ?? []).filter((b) => b.utc < win.current.toUtc),
-    [demo.data, win],
-  )
+  const occBuckets = useMemo(() => (occ.data?.buckets ?? []).filter((b) => b.utc < win.current.toUtc), [occ.data, win])
+  const demoBuckets = useMemo(() => (demo.data?.buckets ?? []).filter((b) => b.utc < win.current.toUtc), [demo.data, win])
 
-  // ---- Live occupancy card ----
+  // Live occupancy: socket value today, else the latest hourly average; compared with the same hour yesterday.
   const live = win.isToday ? liveOcc[siteId] : undefined
-  const lastIdx = occBuckets.length - 1
+  // Latest hour with recorded activity (the simulator can stop mid-day).
+  let lastIdx = occBuckets.length - 1
+  while (lastIdx > 0 && !occBuckets[lastIdx].avg) lastIdx--
   const lastBucket = occBuckets[lastIdx]
+  const prevSameHour = occPrev.data?.buckets[lastIdx]
   const occValue = live ? live.total : lastBucket ? Math.round(lastBucket.avg) : null
-  const occDelta = live
-    ? { pct: pctChange(live.total, lastBucket?.avg), label: 'vs hourly avg' }
-    : { pct: pctChange(lastBucket?.avg, occBuckets[lastIdx - 1]?.avg), label: 'vs previous hour' }
-  const peak = occBuckets.reduce<OccupancyBucket | null>((p, b) => (!p || b.avg > p.avg ? b : p), null)
 
-  // ---- Footfall / dwell ----
   const footfallValue = footfall.data ? footfall.data.footfall + liveEntries : null
-  const prevLabel = win.isToday ? 'vs yesterday (same time)' : 'vs previous day'
+  const against = win.isToday ? 'yesterday' : 'previous day'
 
-  // ---- Demographics ----
   const totals = demoBuckets.reduce((t, b) => ({ male: t.male + b.male, female: t.female + b.female }), { male: 0, female: 0 })
   const demoTotal = totals.male + totals.female
-  const pie = [
-    { name: 'Male', value: totals.male, color: C.male },
-    { name: 'Female', value: totals.female, color: C.female },
-  ]
-  const pctOf = (n: number) => (demoTotal ? `${Math.round((n / demoTotal) * 100)}%` : '—')
+  const pctOf = (n: number) => (demoTotal ? `${Math.round((n / demoTotal) * 100)}%` : '0%')
 
   const noActivity = !footfall.loading && footfall.data?.footfall === 0 && !liveEntries
 
   return (
-    <div className="overview">
-      <div className="page-head">
-        <div>
-          <p className="muted">
-            {site ? `${site.name} · ${site.city}, ${site.country}` : 'Loading site…'} · {win.isToday ? 'Today' : formatDate(date)}
-          </p>
-        </div>
-        <button className="btn btn-ghost" onClick={() => setRefreshKey((k) => k + 1)} disabled={!ready}>
-          <Icon name="refresh" size={15} /> Refresh
-        </button>
-      </div>
+    <div className="page">
+      <PageHeader title="Overview" />
 
       {ready && noActivity && <LatestDataHint siteId={siteId} tz={tz} date={date} onJump={setDate} />}
 
-      <div className="stats">
-        <StatCard
-          title={win.isToday ? 'Live Occupancy' : 'Occupancy'}
-          icon="users"
-          loading={!live && occ.loading}
-          error={!live ? occ.error : null}
-          value={occValue == null ? '—' : fmt(occValue)}
-          badge={live ? <span className="badge-live">LIVE</span> : null}
-          delta={occValue == null ? null : occDelta}
-          sub={
-            live
-              ? `Updated ${formatClock(live.ts, tz)}`
-              : lastBucket
-                ? `Hourly avg at ${hourLabel(lastBucket)}`
-                : undefined
-          }
-        />
-        <StatCard
-          title={win.isToday ? "Today's Footfall" : 'Footfall'}
-          icon="footprints"
-          loading={footfall.loading}
-          error={footfall.error}
-          value={footfallValue == null ? '—' : fmt(footfallValue)}
-          delta={{ pct: footfallPrev.loading ? null : pctChange(footfallValue, footfallPrev.data?.footfall), label: prevLabel, tone: 'directional' }}
-          sub={footfallPrev.data ? `${fmt(footfallPrev.data.footfall)} previously` : undefined}
-        />
-        <StatCard
-          title="Avg Dwell Time"
-          icon="clock"
-          loading={dwell.loading}
-          error={dwell.error}
-          value={dwell.data?.dwellRecords ? formatMinutes(dwell.data.avgDwellMinutes) : '—'}
-          delta={{
-            pct: dwell.data?.dwellRecords && dwellPrev.data?.dwellRecords ? pctChange(dwell.data.avgDwellMinutes, dwellPrev.data.avgDwellMinutes) : null,
-            label: prevLabel,
-          }}
-          sub={dwell.data ? `${fmt(dwell.data.dwellRecords)} completed visits` : undefined}
-        />
+      <h2 className="section-title">Occupancy</h2>
+      <div className="kpi-row">
+        <div className="card kpi-group">
+          <Kpi
+            title={win.isToday ? 'Live Occupancy' : 'Occupancy'}
+            loading={!live && occ.loading}
+            error={!live ? occ.error : null}
+            value={occValue == null ? '—' : fmt(occValue)}
+            badge={live ? <span className="live-tag">LIVE</span> : null}
+            delta={occValue == null ? null : { pct: pctChange(occValue, prevSameHour?.avg), against }}
+            note={!live && lastBucket ? `Last recorded at ${hourLabel(lastBucket)}` : undefined}
+          />
+          <Kpi
+            title={win.isToday ? "Today's Footfall" : 'Footfall'}
+            loading={footfall.loading}
+            error={footfall.error}
+            value={footfallValue == null ? '—' : fmt(footfallValue)}
+            delta={{ pct: footfallPrev.loading ? null : pctChange(footfallValue, footfallPrev.data?.footfall), against }}
+          />
+        </div>
+        <div className="card kpi-group">
+          <Kpi
+            title="Avg Dwell Time"
+            loading={dwell.loading}
+            error={dwell.error}
+            value={dwell.data?.dwellRecords ? dwellText(dwell.data.avgDwellMinutes) : '—'}
+            delta={{
+              pct:
+                dwell.data?.dwellRecords && dwellPrev.data?.dwellRecords
+                  ? pctChange(dwell.data.avgDwellMinutes, dwellPrev.data.avgDwellMinutes)
+                  : null,
+              against,
+            }}
+          />
+        </div>
       </div>
 
       <ChartCard
-        className="span-full"
         title="Overall Occupancy"
-        subtitle={peak && peak.avg > 0 ? `Average people on site per hour · peak ${fmt(peak.avg)} at ${hourLabel(peak)}` : 'Average people on site per hour'}
         loading={occ.loading}
         error={occ.error}
         onRetry={occ.reload}
         empty={!occBuckets.some((b) => b.avg > 0)}
-        chart={<OccupancyChart data={occBuckets} />}
-        table={
-          <table className="table compact">
-            <thead>
-              <tr>
-                <th>Hour ({tz})</th>
-                <th className="num">Avg occupancy</th>
-              </tr>
-            </thead>
-            <tbody>
-              {occBuckets.map((b) => (
-                <tr key={b.utc}>
-                  <td>{hourLabel(b)}</td>
-                  <td className="num">{fmt(b.avg)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        }
-      />
+        legend={<LegendItem color={C.occupancy} label="Occupancy" />}
+        height={300}
+      >
+        <OccupancyChart data={occBuckets} liveAt={win.isToday && occBuckets.length ? hourLabel(occBuckets[occBuckets.length - 1]) : null} />
+      </ChartCard>
 
-      <div className="demo-grid">
-        <ChartCard
-          title="Demographics"
-          subtitle="Share of entries by gender"
-          loading={demo.loading}
-          error={demo.error}
-          onRetry={demo.reload}
-          empty={!demoTotal}
-          legend={
-            <>
-              <LegendItem color={C.male} label={`Male ${pctOf(totals.male)}`} />
-              <LegendItem color={C.female} label={`Female ${pctOf(totals.female)}`} />
-            </>
-          }
-          chart={
+      <h2 className="section-title">Demographics</h2>
+      <div className="demo-row">
+        <ChartCard title="Chart of Demographics" loading={demo.loading} error={demo.error} onRetry={demo.reload} empty={!demoTotal} height={300}>
+          <div className="donut-wrap">
             <div className="donut">
-              <ResponsiveContainer width="100%" height={240}>
+              <ResponsiveContainer width="100%" height={200}>
                 <PieChart>
-                  <Pie data={pie} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" paddingAngle={1} stroke="#fff" strokeWidth={2} isAnimationActive={false}>
-                    {pie.map((p) => (
-                      <Cell key={p.name} fill={p.color} />
-                    ))}
+                  <Pie
+                    data={[
+                      { name: 'Males', value: totals.male },
+                      { name: 'Females', value: totals.female },
+                    ]}
+                    dataKey="value"
+                    innerRadius="68%"
+                    outerRadius="96%"
+                    paddingAngle={1.5}
+                    stroke="none"
+                    startAngle={90}
+                    endAngle={-270}
+                    isAnimationActive={false}
+                  >
+                    <Cell fill={C.male} />
+                    <Cell fill={C.female} />
                   </Pie>
                   <Tooltip formatter={(v) => [`${fmt(Number(v))} (${pctOf(Number(v))})`, '']} separator="" />
                 </PieChart>
               </ResponsiveContainer>
               <div className="donut-center">
+                <span>Total Crowd</span>
                 <strong>{fmt(demoTotal)}</strong>
-                <span className="muted small">entries</span>
               </div>
             </div>
-          }
-          table={
-            <table className="table compact">
-              <thead>
-                <tr>
-                  <th>Gender</th>
-                  <th className="num">Entries</th>
-                  <th className="num">Share</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pie.map((p) => (
-                  <tr key={p.name}>
-                    <td>{p.name}</td>
-                    <td className="num">{fmt(p.value)}</td>
-                    <td className="num">{pctOf(p.value)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          }
-        />
+            <ul className="demo-legend">
+              <li>
+                <Icon name="person" size={18} className="male-icon" />
+                <strong>{pctOf(totals.male)}</strong> Males
+              </li>
+              <li>
+                <Icon name="person" size={18} className="female-icon" />
+                <strong>{pctOf(totals.female)}</strong> Females
+              </li>
+            </ul>
+          </div>
+        </ChartCard>
         <ChartCard
-          title="Demographics over time"
-          subtitle="Male vs female entries per hour"
+          title="Demographics Analysis"
           loading={demo.loading}
           error={demo.error}
           onRetry={demo.reload}
@@ -253,28 +212,10 @@ export function Overview() {
               <LegendItem color={C.female} label="Female" />
             </>
           }
-          chart={<DemographicsChart data={demoBuckets} />}
-          table={
-            <table className="table compact">
-              <thead>
-                <tr>
-                  <th>Hour ({tz})</th>
-                  <th className="num">Male</th>
-                  <th className="num">Female</th>
-                </tr>
-              </thead>
-              <tbody>
-                {demoBuckets.map((b) => (
-                  <tr key={b.utc}>
-                    <td>{hourLabel(b)}</td>
-                    <td className="num">{fmt(b.male)}</td>
-                    <td className="num">{fmt(b.female)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          }
-        />
+          height={300}
+        >
+          <DemographicsChart data={demoBuckets} />
+        </ChartCard>
       </div>
     </div>
   )
@@ -283,28 +224,41 @@ export function Overview() {
 const axisProps = {
   tick: { fill: C.axis, fontSize: 12 },
   tickLine: false,
-  axisLine: { stroke: C.grid },
+  axisLine: { stroke: '#d5dade' },
 } as const
 
-function OccupancyChart({ data }: { data: OccupancyBucket[] }) {
+const yLabel = { value: 'Count', angle: -90, position: 'insideLeft', offset: 18, fill: C.axis, fontSize: 12 } as const
+const xLabel = { value: 'Time', position: 'insideBottom', offset: -2, fill: C.axis, fontSize: 12 } as const
+
+function LiveMarkerLabel({ viewBox }: { viewBox?: { x: number; y: number } }) {
+  if (!viewBox) return null
+  const { x, y } = viewBox
+  return (
+    <g>
+      <rect x={x - 9} y={y - 4} width={18} height={40} rx={3} fill={C.live} />
+      <text x={x} y={y + 16} fill="#fff" fontSize={9} fontWeight={700} textAnchor="middle" transform={`rotate(-90 ${x} ${y + 16})`}>
+        LIVE
+      </text>
+    </g>
+  )
+}
+
+function OccupancyChart({ data, liveAt }: { data: OccupancyBucket[]; liveAt: string | null }) {
   const rows = data.map((b) => ({ hour: hourLabel(b), avg: Math.round(b.avg * 10) / 10 }))
   return (
-    <ResponsiveContainer width="100%" height={280}>
-      <AreaChart data={rows} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
+    <ResponsiveContainer width="100%" height={300}>
+      <AreaChart data={rows} margin={{ top: 12, right: 16, left: 8, bottom: 16 }}>
         <defs>
           <linearGradient id="occFill" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={C.occupancy} stopOpacity={0.28} />
+            <stop offset="0%" stopColor={C.occupancy} stopOpacity={0.22} />
             <stop offset="100%" stopColor={C.occupancy} stopOpacity={0.02} />
           </linearGradient>
         </defs>
-        <CartesianGrid stroke={C.grid} vertical={false} />
-        <XAxis dataKey="hour" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
-        <YAxis {...axisProps} axisLine={false} allowDecimals={false} width={48} />
-        <Tooltip
-          cursor={{ stroke: C.axis, strokeDasharray: '3 3' }}
-          formatter={(v) => [fmt(Number(v)), 'Avg occupancy']}
-          labelFormatter={(l) => `${l}`}
-        />
+        <CartesianGrid stroke={C.grid} strokeDasharray="4 4" />
+        <XAxis dataKey="hour" {...axisProps} interval="preserveStartEnd" minTickGap={28} label={xLabel} />
+        <YAxis {...axisProps} axisLine={false} allowDecimals={false} width={56} label={yLabel} />
+        <Tooltip cursor={{ stroke: C.axis, strokeDasharray: '3 3' }} formatter={(v) => [fmt(Number(v)), 'Occupancy']} />
+        {liveAt && <ReferenceLine x={liveAt} stroke={C.live} strokeDasharray="3 3" strokeWidth={1.5} label={<LiveMarkerLabel />} />}
         <Area type="monotone" dataKey="avg" stroke={C.occupancy} strokeWidth={2} fill="url(#occFill)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
       </AreaChart>
     </ResponsiveContainer>
@@ -314,15 +268,21 @@ function OccupancyChart({ data }: { data: OccupancyBucket[] }) {
 function DemographicsChart({ data }: { data: DemographicsBucket[] }) {
   const rows = data.map((b) => ({ hour: hourLabel(b), male: b.male, female: b.female }))
   return (
-    <ResponsiveContainer width="100%" height={240}>
-      <LineChart data={rows} margin={{ top: 8, right: 12, left: -8, bottom: 0 }}>
-        <CartesianGrid stroke={C.grid} vertical={false} />
-        <XAxis dataKey="hour" {...axisProps} interval="preserveStartEnd" minTickGap={24} />
-        <YAxis {...axisProps} axisLine={false} allowDecimals={false} width={48} />
+    <ResponsiveContainer width="100%" height={300}>
+      <AreaChart data={rows} margin={{ top: 12, right: 16, left: 8, bottom: 16 }}>
+        <defs>
+          <linearGradient id="demoFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={C.male} stopOpacity={0.16} />
+            <stop offset="100%" stopColor={C.male} stopOpacity={0.02} />
+          </linearGradient>
+        </defs>
+        <CartesianGrid stroke={C.grid} strokeDasharray="4 4" />
+        <XAxis dataKey="hour" {...axisProps} interval="preserveStartEnd" minTickGap={28} label={xLabel} />
+        <YAxis {...axisProps} axisLine={false} allowDecimals={false} width={56} label={yLabel} />
         <Tooltip cursor={{ stroke: C.axis, strokeDasharray: '3 3' }} />
-        <Line type="monotone" dataKey="male" name="Male" stroke={C.male} strokeWidth={2} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
-        <Line type="monotone" dataKey="female" name="Female" stroke={C.female} strokeWidth={2} dot={false} activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
-      </LineChart>
+        <Area type="monotone" dataKey="male" name="Male" stroke={C.male} strokeWidth={2} fill="url(#demoFill)" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
+        <Area type="monotone" dataKey="female" name="Female" stroke={C.female} strokeWidth={2} fill="none" activeDot={{ r: 5, strokeWidth: 2, stroke: '#fff' }} isAnimationActive={false} />
+      </AreaChart>
     </ResponsiveContainer>
   )
 }
