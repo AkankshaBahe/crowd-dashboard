@@ -13,7 +13,7 @@ A responsive single-page dashboard for monitoring venue crowds: login, live occu
 | Routing | React Router (protected routes, lazy-loaded pages) |
 | Charts | Recharts |
 | Real-time | socket.io-client |
-| Styling | Plain CSS with custom properties (no UI framework) |
+| Styling | Plain CSS with custom properties (no UI framework), IBM Plex Sans |
 
 ## Getting started
 
@@ -47,7 +47,6 @@ REST and Socket.IO share this origin.
   - **Average dwell time**: compared with the previous day.
 - **Occupancy timeline:** hourly average people on site, with the peak hour called out.
 - **Demographics:** a male/female share donut and a male-vs-female line chart over time.
-- Every chart has a **table view** toggle, an accessible alternative to the graphic.
 - **Empty-day handling:** if the selected day has no activity, the dashboard looks up the most recent day that has data and offers to jump to it. The staging simulator is not always running.
 
 ### Crowd Entries
@@ -80,7 +79,7 @@ src/
 - **Neutral vs directional deltas.** Higher footfall is shown green and lower footfall red. Occupancy and dwell changes are shown neutral, because more people or longer stays are not inherently good or bad.
 - **No polling.** REST loads on demand (site/date change or Refresh). Live changes come only from the socket, as the brief requires.
 - **Abortable requests.** Changing site or date cancels in-flight requests so stale responses never overwrite fresh ones. The staging API can take several seconds, so every card shows its own skeleton and fills in independently.
-- **Chart palette.** Male and female use a colour-blind-safe blue/orange pair. Legends and table views mean colour never carries meaning alone.
+- **Design.** The UI follows the Figma prototype supplied with the brief: teal mesh sidebar, grouped KPI cards with trend lines, occupancy chart with a LIVE marker, demographics donut and analysis chart, alerts drawer, and a centred pager.
 
 ## Deployment
 
