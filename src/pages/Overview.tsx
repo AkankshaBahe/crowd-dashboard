@@ -59,8 +59,8 @@ export function Overview() {
   const deps = [siteId, win]
   const ready = !!siteId
 
-  // The API is HTTP/1.1, so browsers run six requests at a time. Order matters: the quick
-  // "is there any recent data?" lookup first, then the headline figures, then comparisons.
+  // The API slows down sharply under parallel requests. For today, first ask (alone) when the
+  // site was last active: if today is empty, the seven heavier requests are skipped entirely.
   const [emptyDay, setEmptyDay] = useState(false)
   const latest = useAsync(
     async (signal) => {
@@ -72,13 +72,19 @@ export function Overview() {
     [siteId, tz],
     ready && (win.isToday || emptyDay),
   )
-  const footfall = useAsync((s) => api.footfall(q, s), deps, ready)
-  const occ = useAsync((s) => api.occupancy(q, s), deps, ready)
-  const dwell = useAsync((s) => api.dwell(q, s), deps, ready)
-  const demo = useAsync((s) => api.demographics(q, s), deps, ready)
-  const footfallPrev = useAsync((s) => api.footfall(qPrev, s), deps, ready)
-  const occPrev = useAsync((s) => api.occupancy(qPrev, s), deps, ready)
-  const dwellPrev = useAsync((s) => api.dwell(qPrev, s), deps, ready)
+  const lookupDone = latest.data?.siteId === siteId || (!latest.loading && !!latest.error)
+  const latestDate = latest.data?.siteId === siteId ? latest.data.date : null
+  const todayEmpty = win.isToday && latest.data?.siteId === siteId && (!latestDate || latestDate < date)
+  const waiting = !ready || (win.isToday && !lookupDone)
+  const load = !waiting && !todayEmpty
+
+  const footfall = useAsync((s) => api.footfall(q, s), deps, load)
+  const occ = useAsync((s) => api.occupancy(q, s), deps, load)
+  const dwell = useAsync((s) => api.dwell(q, s), deps, load)
+  const demo = useAsync((s) => api.demographics(q, s), deps, load)
+  const footfallPrev = useAsync((s) => api.footfall(qPrev, s), deps, load)
+  const occPrev = useAsync((s) => api.occupancy(qPrev, s), deps, load)
+  const dwellPrev = useAsync((s) => api.dwell(qPrev, s), deps, load)
 
   // Live entries since the page loaded (today only) keep footfall current without polling.
   const [liveEntries, setLiveEntries] = useState(0)
@@ -105,7 +111,7 @@ export function Overview() {
   const prevSameHour = occPrev.data?.buckets[lastIdx]
   const occValue = live ? live.total : lastBucket ? Math.round(lastBucket.avg) : null
 
-  const footfallValue = footfall.data ? footfall.data.footfall + liveEntries : null
+  const footfallValue = todayEmpty ? liveEntries : footfall.data ? footfall.data.footfall + liveEntries : null
   const against = win.isToday ? 'yesterday' : 'previous day'
 
   const totals = demoBuckets.reduce((t, b) => ({ male: t.male + b.male, female: t.female + b.female }), { male: 0, female: 0 })
@@ -116,8 +122,7 @@ export function Overview() {
   useEffect(() => {
     setEmptyDay(zeroFootfall)
   }, [zeroFootfall])
-  const latestDate = latest.data?.siteId === siteId ? latest.data.date : null
-  const noActivity = !liveEntries && (zeroFootfall || (win.isToday && !!latestDate && latestDate < date))
+  const noActivity = !liveEntries && (zeroFootfall || todayEmpty)
 
   return (
     <div className="page">
@@ -130,7 +135,7 @@ export function Overview() {
         <div className="card kpi-group">
           <Kpi
             title={win.isToday ? 'Live Occupancy' : 'Occupancy'}
-            loading={!live && occ.loading}
+            loading={!live && (waiting || occ.loading)}
             error={!live ? occ.error : null}
             value={occValue == null ? '—' : fmt(occValue)}
             badge={live ? <span className="live-tag">LIVE</span> : null}
@@ -139,7 +144,7 @@ export function Overview() {
           />
           <Kpi
             title={win.isToday ? "Today's Footfall" : 'Footfall'}
-            loading={footfall.loading}
+            loading={waiting || footfall.loading}
             error={footfall.error}
             value={footfallValue == null ? '—' : fmt(footfallValue)}
             delta={{ pct: footfallPrev.loading ? null : pctChange(footfallValue, footfallPrev.data?.footfall), against }}
@@ -148,7 +153,7 @@ export function Overview() {
         <div className="card kpi-group">
           <Kpi
             title="Avg Dwell Time"
-            loading={dwell.loading}
+            loading={waiting || dwell.loading}
             error={dwell.error}
             value={dwell.data?.dwellRecords ? dwellText(dwell.data.avgDwellMinutes) : '—'}
             delta={{
@@ -164,7 +169,7 @@ export function Overview() {
 
       <ChartCard
         title="Overall Occupancy"
-        loading={occ.loading}
+        loading={waiting || occ.loading}
         error={occ.error}
         onRetry={occ.reload}
         empty={!occBuckets.some((b) => b.avg > 0)}
@@ -176,7 +181,7 @@ export function Overview() {
 
       <h2 className="section-title">Demographics</h2>
       <div className="demo-row">
-        <ChartCard title="Chart of Demographics" loading={demo.loading} error={demo.error} onRetry={demo.reload} empty={!demoTotal} height={300}>
+        <ChartCard title="Chart of Demographics" loading={waiting || demo.loading} error={demo.error} onRetry={demo.reload} empty={!demoTotal} height={300}>
           <div className="donut-wrap">
             <div className="donut">
               <ResponsiveContainer width="100%" height={200}>
@@ -220,7 +225,7 @@ export function Overview() {
         </ChartCard>
         <ChartCard
           title="Demographics Analysis"
-          loading={demo.loading}
+          loading={waiting || demo.loading}
           error={demo.error}
           onRetry={demo.reload}
           empty={!demoTotal}

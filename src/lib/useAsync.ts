@@ -24,7 +24,12 @@ export function useAsync<T>(
   fnRef.current = fn
 
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled) {
+      setData(null)
+      setError(null)
+      setLoading(false)
+      return
+    }
     const ctrl = new AbortController()
     setLoading(true)
     setError(null)
