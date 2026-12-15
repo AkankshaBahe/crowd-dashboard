@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { setAuthToken, setUnauthorizedHandler } from '../api/client'
+import { clearCache, setAuthToken, setUnauthorizedHandler } from '../api/client'
 import { api } from '../api/endpoints'
 
 const STORAGE_KEY = 'cms.session'
@@ -71,6 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     sessionStorage.removeItem(STORAGE_KEY)
     setAuthToken(null)
+    clearCache()
     setSession(null)
   }, [])
 

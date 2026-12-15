@@ -59,13 +59,26 @@ export function Overview() {
   const deps = [siteId, win]
   const ready = !!siteId
 
+  // The API is HTTP/1.1, so browsers run six requests at a time. Order matters: the quick
+  // "is there any recent data?" lookup first, then the headline figures, then comparisons.
+  const [emptyDay, setEmptyDay] = useState(false)
+  const latest = useAsync(
+    async (signal) => {
+      const toUtc = Date.now()
+      const res = await api.entryExit({ siteId, fromUtc: toUtc - 120 * 86_400_000, toUtc, pageSize: 1, pageNumber: 1 }, signal)
+      const r = res.records[0]
+      return { siteId, date: r ? dateIn(tz, r.entryUtc) : null }
+    },
+    [siteId, tz],
+    ready && (win.isToday || emptyDay),
+  )
   const footfall = useAsync((s) => api.footfall(q, s), deps, ready)
-  const footfallPrev = useAsync((s) => api.footfall(qPrev, s), deps, ready)
-  const dwell = useAsync((s) => api.dwell(q, s), deps, ready)
-  const dwellPrev = useAsync((s) => api.dwell(qPrev, s), deps, ready)
   const occ = useAsync((s) => api.occupancy(q, s), deps, ready)
-  const occPrev = useAsync((s) => api.occupancy(qPrev, s), deps, ready)
+  const dwell = useAsync((s) => api.dwell(q, s), deps, ready)
   const demo = useAsync((s) => api.demographics(q, s), deps, ready)
+  const footfallPrev = useAsync((s) => api.footfall(qPrev, s), deps, ready)
+  const occPrev = useAsync((s) => api.occupancy(qPrev, s), deps, ready)
+  const dwellPrev = useAsync((s) => api.dwell(qPrev, s), deps, ready)
 
   // Live entries since the page loaded (today only) keep footfall current without polling.
   const [liveEntries, setLiveEntries] = useState(0)
@@ -99,13 +112,18 @@ export function Overview() {
   const demoTotal = totals.male + totals.female
   const pctOf = (n: number) => (demoTotal ? `${Math.round((n / demoTotal) * 100)}%` : '0%')
 
-  const noActivity = !footfall.loading && footfall.data?.footfall === 0 && !liveEntries
+  const zeroFootfall = !footfall.loading && footfall.data?.footfall === 0
+  useEffect(() => {
+    setEmptyDay(zeroFootfall)
+  }, [zeroFootfall])
+  const latestDate = latest.data?.siteId === siteId ? latest.data.date : null
+  const noActivity = !liveEntries && (zeroFootfall || (win.isToday && !!latestDate && latestDate < date))
 
   return (
     <div className="page">
       <PageHeader title="Overview" />
 
-      {ready && noActivity && <LatestDataHint siteId={siteId} tz={tz} date={date} onJump={setDate} />}
+      {ready && noActivity && <LatestDataHint date={date} target={latestDate} loading={latest.loading} onJump={setDate} />}
 
       <h2 className="section-title">Occupancy</h2>
       <div className="kpi-row">
@@ -287,24 +305,14 @@ function DemographicsChart({ data }: { data: DemographicsBucket[] }) {
   )
 }
 
-/** When the selected day is empty, find the most recent day that has activity. */
-function LatestDataHint({ siteId, tz, date, onJump }: { siteId: string; tz: string; date: string; onJump: (d: string) => void }) {
-  const latest = useAsync(
-    async (signal) => {
-      const toUtc = Date.now()
-      const res = await api.entryExit({ siteId, fromUtc: toUtc - 120 * 86_400_000, toUtc, pageSize: 1, pageNumber: 1 }, signal)
-      const r = res.records[0]
-      return r ? dateIn(tz, r.entryUtc) : null
-    },
-    [siteId, tz],
-  )
-  const target = latest.data
+/** Shown when the selected day is empty; offers the most recent day that has activity. */
+function LatestDataHint({ date, target, loading, onJump }: { date: string; target: string | null; loading: boolean; onJump: (d: string) => void }) {
   return (
     <div className="banner banner-info" role="status">
       <Icon name="alert" size={16} />
       <span>
         No visitor activity recorded on {formatDate(date)}.
-        {latest.loading && ' Looking for the most recent day with data…'}
+        {loading && ' Looking for the most recent day with data…'}
         {target && target !== date && ` Most recent activity: ${formatDate(target)}.`}
       </span>
       {target && target !== date && (

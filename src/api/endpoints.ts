@@ -1,4 +1,4 @@
-import { request } from './client'
+import { cachedPost, request } from './client'
 import type {
   DemographicsResponse,
   DwellResponse,
@@ -16,17 +16,17 @@ export const api = {
   sites: (signal?: AbortSignal) => request<Site[]>('/api/sites', { signal }),
 
   footfall: (q: RangeQuery, signal?: AbortSignal) =>
-    request<FootfallResponse>('/api/analytics/footfall', { method: 'POST', body: q, signal }),
+    cachedPost<FootfallResponse>('/api/analytics/footfall', q, signal),
 
   dwell: (q: RangeQuery, signal?: AbortSignal) =>
-    request<DwellResponse>('/api/analytics/dwell', { method: 'POST', body: q, signal }),
+    cachedPost<DwellResponse>('/api/analytics/dwell', q, signal),
 
   occupancy: (q: RangeQuery, signal?: AbortSignal) =>
-    request<OccupancyResponse>('/api/analytics/occupancy', { method: 'POST', body: q, signal }),
+    cachedPost<OccupancyResponse>('/api/analytics/occupancy', q, signal),
 
   demographics: (q: RangeQuery, signal?: AbortSignal) =>
-    request<DemographicsResponse>('/api/analytics/demographics', { method: 'POST', body: q, signal }),
+    cachedPost<DemographicsResponse>('/api/analytics/demographics', q, signal),
 
   entryExit: (q: RangeQuery & { pageSize: number; pageNumber: number }, signal?: AbortSignal) =>
-    request<EntryExitResponse>('/api/analytics/entry-exit', { method: 'POST', body: q, signal }),
+    cachedPost<EntryExitResponse>('/api/analytics/entry-exit', q, signal),
 }

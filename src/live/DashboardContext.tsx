@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, useState, type ReactNode } from 'react'
 import { api } from '../api/endpoints'
 import type { Site } from '../api/types'
 import { useAsync } from '../lib/useAsync'
@@ -28,12 +28,10 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const site = sites.find((s) => s.siteId === siteId) ?? sites[0] ?? null
   const tz = site?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone
   const today = todayIn(tz)
-  const [date, setDate] = useState<string | null>(null)
-
-  // Default to "today" in the selected site's timezone.
-  useEffect(() => {
-    if (site) setDate((d) => d ?? todayIn(site.timezone))
-  }, [site])
+  // null means "today", so it follows the selected site's timezone. A day that has
+  // not started yet at the selected site also falls back to that site's today.
+  const [picked, setPicked] = useState<string | null>(null)
+  const date = picked && picked < today ? picked : today
 
   const value: DashboardValue = {
     sites,
@@ -45,8 +43,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       localStorage.setItem(SITE_KEY, id)
       setSiteIdState(id)
     },
-    date: date ?? today,
-    setDate,
+    date,
+    setDate: (d) => setPicked(d === today ? null : d),
     today,
   }
   return <DashboardContext.Provider value={value}>{children}</DashboardContext.Provider>

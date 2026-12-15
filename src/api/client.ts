@@ -19,6 +19,33 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn
 }
 
+/**
+ * Short-lived memory cache for analytics of finished time windows. The API can take
+ * 20 s per call, and figures for a past day no longer change while someone is browsing.
+ */
+const CACHE_TTL_MS = 10 * 60_000
+const CACHE_MAX = 200
+const cache = new Map<string, { at: number; data: unknown }>()
+
+export function clearCache() {
+  cache.clear()
+}
+
+export async function cachedPost<T>(path: string, body: { toUtc: number }, signal?: AbortSignal): Promise<T> {
+  // A window that ends "now" is still growing, so always fetch it.
+  const finished = body.toUtc < Date.now() - 60_000
+  const key = `${path} ${JSON.stringify(body)}`
+  const hit = cache.get(key)
+  if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.data as T
+
+  const data = await request<T>(path, { method: 'POST', body, signal })
+  if (finished && !signal?.aborted) {
+    if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!)
+    cache.set(key, { at: Date.now(), data })
+  }
+  return data
+}
+
 interface RequestOptions {
   method?: 'GET' | 'POST'
   body?: unknown

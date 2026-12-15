@@ -53,8 +53,9 @@ export function Kpi({ title, value, delta, note, loading, error, badge }: KpiPro
 
 function Trend({ pct, against }: Delta) {
   if (pct == null) return <span className="trend trend-flat">No comparison with {against}</span>
-  const up = pct > 0.05
-  const down = pct < -0.05
+  // Anything that would be displayed as "0%" counts as unchanged.
+  const up = pct >= 0.5
+  const down = pct <= -0.5
   if (!up && !down) return <span className="trend trend-flat">Same as {against}</span>
   return (
     <span className={`trend ${up ? 'trend-up' : 'trend-down'}`}>
