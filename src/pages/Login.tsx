@@ -51,7 +51,7 @@ export function Login() {
           <Logo />
         </div>
         <div className="login-card-body">
-          <label className={`float-field ${email ? 'filled' : ''}`}>
+          <label className="float-field">
             <input
               type="email"
               autoComplete="username"
@@ -65,7 +65,7 @@ export function Login() {
             </span>
           </label>
 
-          <label className={`float-field ${password ? 'filled' : ''}`}>
+          <label className="float-field">
             <input
               type={show ? 'text' : 'password'}
               autoComplete="current-password"
