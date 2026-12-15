@@ -2,7 +2,7 @@
 
 A responsive single-page dashboard for monitoring venue crowds: login, live occupancy, footfall and dwell-time KPIs with day-over-day comparison, occupancy and demographics time-series charts, a paginated entry/exit log, and real-time Socket.IO alerts.
 
-**Live demo:** _add your deployed URL here_
+**Live demo:** https://crowd-dashboard-kappa.vercel.app
 **Staging test account:** `test@test.com` / `1234567890`
 
 ## Tech stack
